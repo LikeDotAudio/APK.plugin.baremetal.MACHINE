@@ -21,8 +21,9 @@ apk-machine ear (apkaudio-machine) ◄──────────────
 | Wake | `SRC/src/wol.rs` | the magic packet and its broadcast. |
 | Settings | `SRC/config.ini`, `SRC/src/settings.rs` | `[machine]`, `[machine.commands]`, `[machine.deploy]`; `APK_PLUGIN_CONFIG` replaces the file. |
 | Self test | `SRC/src/self_test.rs` | mailbox, config section, config parses. |
-| Contract | `contracts/{rust,python}/…/machine_command` | envelope, answer, topics, the ACL deny list. |
+| Contract | `contracts/{rust,python}/…/machine_command`, `contracts/src/machine-command.ts` | envelope, answer, topics, the ACL deny list; one vector file pins all three. |
 | Container | `Docker/docker-compose.yml` | `extends: plugin-host`, profile `baremetal`, the four environment variables. |
+| Host unit | `SRC/host/apk-machine.service`, `SRC/host/apk-machine.env.example` | the same binary under systemd on the host, for `power_method = os`, host commands and deploys (not installed by anything here). |
 
 ## Bus
 

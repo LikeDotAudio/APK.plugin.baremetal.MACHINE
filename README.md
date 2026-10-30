@@ -26,8 +26,8 @@ APK.audio/System/BareMetal/MonitorProbes/{probe}/{this host}/incoming/detail    
 ```
 
 The address is the one PLUGIN.DESKTOP_MONITOR already reports this host under, so a machine has
-one place on the bus. The envelope is `apkaudio_contracts::machine_command` (both mirrors,
-vectors in `contracts/vectors/machine_command.json`):
+one place on the bus. The envelope is `apkaudio_contracts::machine_command` (Rust, Python and
+TypeScript twins in `contracts/`, one vector file `contracts/vectors/machine_command.json`):
 
 | verb | carries | does |
 |---|---|---|
@@ -61,8 +61,32 @@ runs and no packet leaves. A bench turns it live in its own `APK_PLUGIN_CONFIG` 
 
 In the container it has no host PID, no docker socket and no capability, so only `redfish`,
 `ipmi` and Wake-on-LAN (network calls) can be live there. `power_method = os`, a `run` that
-should act on the host and a `deploy` need `apk-machine` on the host itself (a systemd unit
-running the binary with `APK_PLUGIN_CONFIG` and the variables above).
+should act on the host and a `deploy` need `apk-machine` on the host itself, under the systemd
+unit in [`SRC/host/apk-machine.service`](SRC/host/apk-machine.service):
+
+| On the host | From | What |
+|---|---|---|
+| `/usr/local/bin/apk-machine` | the plugin image (below), or `cargo build --release --manifest-path SRC/Cargo.toml` | the same binary the container runs |
+| `/etc/apk-machine/config.ini` | a copy of [`SRC/config.ini`](SRC/config.ini), edited | this bench's `[machine]`: `power_method = os`, the allow-lists, and `dry_run = false` once rehearsed. It **replaces** the compiled-in file, so keep every key |
+| `/etc/apk-machine/apk-machine.env` | [`SRC/host/apk-machine.env.example`](SRC/host/apk-machine.env.example), filled; root, mode 0600 | `MQTT_HOST`/`PORT`, `APK_PLUGIN_CONFIG`, the ear's `apkaudio-machine` password, the BMC's if any. Required: the unit will not start without it |
+| `/etc/systemd/system/apk-machine.service` | `SRC/host/apk-machine.service` | runs it as root (poweroff, reboot and the docker socket are root's), restarts on failure, liveness file `/run/apk-machine/alive` |
+
+```sh
+M=PODS/POD.THICK/PLUGINS/PLUGIN.MACHINE
+id=$(docker create apk-plugins:local) && sudo docker cp "$id:/usr/local/bin/apk-machine" /usr/local/bin/apk-machine; docker rm "$id"
+/usr/local/bin/apk-machine --help                                   # touches no broker
+sudo install -d -m 0700 /etc/apk-machine
+sudo install -m 0600 "$M/SRC/config.ini"                  /etc/apk-machine/config.ini        # then edit it
+sudo install -m 0600 "$M/SRC/host/apk-machine.env.example" /etc/apk-machine/apk-machine.env  # then fill it
+sudo install -m 0644 "$M/SRC/host/apk-machine.service"    /etc/systemd/system/apk-machine.service
+sudo systemctl daemon-reload && sudo systemctl enable --now apk-machine
+journalctl -u apk-machine -f
+```
+
+**One agent per host:** with the unit enabled, do not start `Plugin-MACHINE` (profile `baremetal`)
+on the same host — two agents would hear and answer every command. Rehearse with `dry_run = true`
+first: every verb is answered with the argv it *would* run. The unit is checked with
+`systemd-analyze verify`; nothing in this repository installs or enables it.
 
 <!-- wiki:smoke -->
 **Smoke test** — ✅ PASS 2/2 since 2026-10-30 19:01 EDT — [results](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/SMOKE.md)

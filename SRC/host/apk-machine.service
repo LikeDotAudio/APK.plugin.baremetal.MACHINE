@@ -1,0 +1,61 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Full text in LICENSE at the root.
+#
+# apk-machine ON THE HOST (LOOSE-machine-host-unit). In its container
+# PLUGIN.MACHINE has no capability, no host PID and no docker socket, so it can
+# only be dry or reach outward (Redfish, IPMI, Wake-on-LAN). `power_method = os`,
+# a `run` that acts on this host and a `deploy` need the same binary here,
+# under systemd. Install notes: README.md "Running it for real" beside SRC/.
+#
+#   /usr/local/bin/apk-machine          the binary (built, or copied out of apk-plugins:local)
+#   /etc/apk-machine/apk-machine.env    secrets + APK_PLUGIN_CONFIG, mode 0600 (apk-machine.env.example)
+#   /etc/apk-machine/config.ini         this bench's [machine] — dry_run, power_method, allow-lists
+#
+# ONE AGENT PER HOST. Do not also run the Plugin-MACHINE container on this host:
+# two agents hear every command and answer it twice.
+#
+# AS ROOT, ON PURPOSE. `systemctl poweroff`/`reboot` and a deploy through the
+# docker socket are root's (the docker group is root by another name). What it
+# may run is what /etc/apk-machine/config.ini names, argv without a shell; and
+# it obeys only commands the broker let `apkaudio-operator` write.
+
+[Unit]
+Description=APK.audio machine agent (PLUGIN.MACHINE): power, named commands and deploys on this host, as the shell confirmed them
+Documentation=https://github.com/LikeDotAudio/APK.plugin.baremetal.MACHINE
+Wants=network-online.target
+After=network-online.target docker.service
+# Not installed, not started: a missing binary is a skipped unit, not a restart loop.
+ConditionFileIsExecutable=/usr/local/bin/apk-machine
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/apk-machine
+# REQUIRED (no leading '-'): without it the agent would run the compiled-in,
+# dry config with an anonymous ear the operator ACL keeps deaf — a unit that
+# looks alive and can do nothing. Failing to start says so instead.
+EnvironmentFile=/etc/apk-machine/apk-machine.env
+# The runner's liveness file (default /tmp/apk-plugin.alive), where a host
+# check can read it: /run/apk-machine/alive.
+RuntimeDirectory=apk-machine
+Environment=APK_PLUGIN_HEALTH_FILE=/run/apk-machine/alive
+Restart=on-failure
+RestartSec=5
+# The runner answers SIGTERM by exiting 143 within a second.
+SuccessExitStatus=143
+TimeoutStopSec=10
+UMask=0077
+
+# Hardening that leaves power and deploys working. Not ProtectHome: a deploy
+# reads a checkout and the docker CLI its config under a home directory.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
