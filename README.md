@@ -30,3 +30,7 @@ One line: what this plugin finds or does, and on which wire.
 * `SRC/config.ini` — one key, `restate_s`. Declare a key only where a named function reads it.
 
 Edit this README, the labels in the compose file and the three wiki pages before the first release.
+
+<!-- wiki:smoke -->
+**Smoke test** — ❌ FAIL 1/2 since 2026-10-30 18:07 EDT — [results](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/SMOKE.md)
+<!-- /wiki:smoke -->
