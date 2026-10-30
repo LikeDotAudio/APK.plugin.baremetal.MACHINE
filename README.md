@@ -63,3 +63,7 @@ In the container it has no host PID, no docker socket and no capability, so only
 `ipmi` and Wake-on-LAN (network calls) can be live there. `power_method = os`, a `run` that
 should act on the host and a `deploy` need `apk-machine` on the host itself (a systemd unit
 running the binary with `APK_PLUGIN_CONFIG` and the variables above).
+
+<!-- wiki:smoke -->
+**Smoke test** — ❌ FAIL 1/2 since 2026-10-30 18:07 EDT — [results](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/SMOKE.md)
+<!-- /wiki:smoke -->
