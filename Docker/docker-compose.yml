@@ -25,10 +25,23 @@ services:
     # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
-      audio.apk.purpose: "MACHINE — say in one line what this plugin finds or does"
-      audio.apk.purpose.what: "apk-machine on host networking: what it listens to or asks, and what it publishes."
-      audio.apk.purpose.why: "What would go unseen or undone without it."
+      audio.apk.purpose: "This machine's power, named commands and deploys — as the shell confirmed them"
+      audio.apk.purpose.what: "apk-machine on host networking: hears …/MonitorProbes/+/<host>/outgoing/command as apkaudio-machine, does what config.ini allows (shipped dry), answers retained on incoming/state, describes itself on incoming/detail."
+      audio.apk.purpose.why: "Without it TRUNK-CASTER can see a machine and do nothing to it; with it, only a confirmed, logged operator command does anything (PLAN-3394.01)."
     command: ["apk-machine"]
+    # FROM THE ENVIRONMENT, NEVER config.ini (that file is published retained).
+    # Unset stays unset: the ear then listens anonymously, which a broker with
+    # the operator ACL (DATABUS.Broker.MQTT/Docker/docker-compose.operator.yml)
+    # does not let hear a command — the agent stays dark rather than open.
+    environment:
+      APK_MACHINE_MQTT_USERNAME: ${APK_MACHINE_MQTT_USERNAME:-}
+      APK_MACHINE_MQTT_PASSWORD: ${APK_MACHINE_MQTT_PASSWORD:-}
+      APK_MACHINE_BMC_USER: ${APK_MACHINE_BMC_USER:-}
+      APK_MACHINE_BMC_PASSWORD: ${APK_MACHINE_BMC_PASSWORD:-}
+    # IN THE CONTAINER IT CAN ONLY BE DRY OR REMOTE: cap_drop ALL and no host
+    # PID or socket, so power_method = os, a `run` on the host and a `deploy`
+    # need the binary on the host itself (README, "Running it for real").
+    # Redfish, IPMI and Wake-on-LAN work from here: they are network calls.
     # The node role that starts it. A service without a profile would start on
     # every node (plugin-includes.sh refuses that).
     profiles: [baremetal]

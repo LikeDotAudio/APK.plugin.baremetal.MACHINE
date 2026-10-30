@@ -8,10 +8,13 @@ rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BP
 
 | Principle | Kept by |
 |---|---|
-| **Builds from its own repository.** No `../` path, no inherited field; the SDK by tag. | [`SRC/Cargo.toml`](../../SRC/Cargo.toml); CI `.github/workflows/ci.yml`. |
-| **Tunables live in `config.ini`**, and only keys a named function reads. | [`SRC/config.ini`](../../SRC/config.ini); `Settings::from_ini` in [`lib.rs`](../../SRC/src/lib.rs); test `a_missing_or_wrong_tunable_is_named_not_guessed`. |
-| **A self test is a floor.** The crate proves its own mailbox and config section without a broker. | [`self_test.rs`](../../SRC/src/self_test.rs). |
-| **Least privilege.** No capability beyond the base's `cap_drop: ALL`. | [`Docker/docker-compose.yml`](../../Docker/docker-compose.yml). |
-| **A plugin says what it is.** `audio.apk.purpose` labels, read by DockTor. | `labels:` in the compose file. |
-
-_Replace and extend this table with the rules this plugin keeps, each pointed at its code._
+| **A frame may not write to hardware.** Nothing here obeys a command without the shell's confirmation log id (`session`), and the broker lets only `apkaudio-operator` — the shell — write one. | `apkaudio_contracts::machine_command::parse`; `DATABUS.Broker.MQTT/SRC/acl.local`. |
+| **Never a shell string.** `run` and `deploy` carry a NAME; the argv is this machine's config.ini; it is executed without a shell; a body with an unknown key is refused whole. | [`plan.rs`](../../SRC/src/plan.rs), [`exec.rs`](../../SRC/src/exec.rs) `it_runs_without_a_shell`; contract vector `a command line riding along`. |
+| **No list of machines.** An agent answers for the host it runs on; a wake relay answers `power on` for any host to the MAC the command carries. | `plan::plan` `mine`; test `another_machines_command_is_ignored_unless_relaying_a_wake`. |
+| **Identity is a MAC or a hostname, never an IP.** Wake goes to a MAC; `detail` lists physical MACs. | `wol.rs` `not_a_mac_is_no_packet`; `macs()` in [`lib.rs`](../../SRC/src/lib.rs). |
+| **Every write is answered, retained.** accepted / done / refused / error on `incoming/state`, carrying the id and session. A machine going down says `done` first. | `run_machine_agent` `say`. |
+| **Shipped dry.** Real power needs a bench to say so in its own config. | `dry_run = true` in [`config.ini`](../../SRC/config.ini); test `the_shipped_config_parses_and_is_dry`. |
+| **A replay is not a press.** Older than `max_age_s`, or an id already seen, is not obeyed. | `stale`; the `seen` ring in `run_machine_agent`. |
+| **Secrets from the environment.** config.ini is published retained; BMC and broker credentials never go there, and never into argv. | test `redfish_keeps_the_password_out_of_argv`, `ipmi_passes_the_password_by_environment`. |
+| **Tunables live in `config.ini`**, and a key nothing reads is refused by name. | `Settings::from_ini` in [`settings.rs`](../../SRC/src/settings.rs); test `an_unread_key_is_named`. |
+| **Builds from its own repository.** No `../` path; the SDK by tag. | [`SRC/Cargo.toml`](../../SRC/Cargo.toml). |

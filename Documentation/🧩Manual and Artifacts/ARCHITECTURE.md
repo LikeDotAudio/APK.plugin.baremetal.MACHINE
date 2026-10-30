@@ -2,15 +2,33 @@
 
 ← [Manual and Artifacts](INDEX.md) · [Repo README](../../README.md)
 
+```text
+TRUNK-CASTER (frame) ── declares ──► shell OS.machineCommand ── confirm dialog ──► POST /api/machine/command
+                                                                                  (Portal-OsApi: roster check, log line,
+                                                                                   publish as apkaudio-operator)
+   broker ACL: only apkaudio-operator writes …/outgoing/command; only it and apkaudio-machine read it
+                                                                                          │
+apk-machine ear (apkaudio-machine) ◄──────────────────────────────────────────────────────┘
+   parse → stale? seen? → plan → (dry: say) / exec / wake → incoming/state (retained) ──► machine-bus ──► TRUNK-CASTER row
+```
+
 | Part | File | What |
 |---|---|---|
-| Entry point | `SRC/src/bin/apk-machine.rs` | `apk_plugin_runner::main!` — the runner owns the session, last will, `config`, `incoming/api`, self test and health file. |
-| Agent | `SRC/src/lib.rs` `run_machine_agent` | Blocking, on its own thread. Publishes the agent state (`apkaudio_contracts::agent_state`) and ticks the runner's stall clock. |
-| Settings | `SRC/config.ini` `[machine]`, `Settings::from_ini` | Compiled in; published retained by the runner to `<topic>/config`. |
-| Self test | `SRC/src/self_test.rs` | `self_test(Depth)` and the JSON door `self_test_json` the runner calls. |
-| Container | `Docker/docker-compose.yml` | `extends: plugin-host` (`DISCOVERY.Engine/Docker/plugin-base.yml`), profile `baremetal`. |
+| Entry point | `SRC/src/bin/apk-machine.rs` | `apk_plugin_runner::main!` — session, will, `config`, `incoming/api`, self test, health file. |
+| Agent | `SRC/src/lib.rs` `run_machine_agent` | Two connections (house, ear); restates agent state and `detail`; answers each command. |
+| Plan | `SRC/src/plan.rs` | Command + settings → Exec / Wake / Already / Refuse. Pure; every verb is a unit test. |
+| Exec | `SRC/src/exec.rs` | argv without a shell, a timeout, the tail of the output. |
+| Wake | `SRC/src/wol.rs` | the magic packet and its broadcast. |
+| Settings | `SRC/config.ini`, `SRC/src/settings.rs` | `[machine]`, `[machine.commands]`, `[machine.deploy]`; `APK_PLUGIN_CONFIG` replaces the file. |
+| Self test | `SRC/src/self_test.rs` | mailbox, config section, config parses. |
+| Contract | `contracts/{rust,python}/…/machine_command` | envelope, answer, topics, the ACL deny list. |
+| Container | `Docker/docker-compose.yml` | `extends: plugin-host`, profile `baremetal`, the four environment variables. |
 
 ## Bus
 
-Token `machine`: `APK.audio/System/Protocols/machine/…`. Describe each topic this plugin
-publishes or reads here once it does real work.
+| Topic | Dir | Retained |
+|---|---|---|
+| `APK.audio/System/BareMetal/MonitorProbes/+/{host}/outgoing/command` (all hosts when `wake_relay`) | heard | no |
+| `APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}/incoming/state` | said | yes |
+| `APK.audio/System/BareMetal/MonitorProbes/{probe}/{this host}/incoming/detail` | said | yes |
+| `APK.audio/System/Protocols/machine/…` (agent state, config, api) | said | per runner |

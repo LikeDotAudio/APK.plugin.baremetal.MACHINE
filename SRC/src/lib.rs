@@ -1,72 +1,153 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-//! apkaudio-machine — made from PODS/POD.THICK/PLUGINS/_template.
+//! apkaudio-machine — the machine agent (PLAN-3394.01). It carries out what
+//! TRUNK-CASTER's ⏻ ›_ ⤒ buttons ask, after the shell has confirmed and logged
+//! them and published them as `apkaudio-operator`:
 //!
-//! GENERATION B FROM THE FIRST LINE (DISCOVERY.Engine/SRC/Cargo.toml lists the
-//! six signals): the house types from `apkaudio-contracts`, `rumqttc` for the
-//! bus, `src/<noun>.rs` modules, a lean `config.ini`, a self test, edition 2024.
+//! ```text
+//!   …/BareMetal/MonitorProbes/{any probe}/{this host}/outgoing/command   heard (as apkaudio-machine)
+//!   …/BareMetal/MonitorProbes/{probe}/{host}/incoming/state              the answer, RETAINED
+//!   …/BareMetal/MonitorProbes/{probe}/{this host}/incoming/detail        what it can do, RETAINED
+//! ```
 //!
-//! What it does today is the least an agent does: say it is listening, and
-//! keep saying so. Replace `run_machine_agent`'s loop with the real work;
-//! keep the `tick()` in it, which is what arms the runner's stall detection.
+//! WHAT IT OBEYS. A body `apkaudio_contracts::machine_command::parse` accepts
+//! (which needs the shell's confirmation log id as `session`), issued within
+//! `max_age_s`, never seen before, and then only what `plan` makes of it:
+//! power by the method config.ini names, a `run` or `deploy` NAME from the
+//! allow-lists in config.ini. Everything else is answered `refused`, retained,
+//! so the shell sees why.
+//!
+//! TWO CONNECTIONS. The ear subscribes as `apkaudio-machine` (APK_MACHINE_MQTT_*),
+//! the one identity besides the operator that the broker lets hear a machine
+//! command. Everything the agent says goes out on the house connection, as
+//! every other plugin's does. With the ear's variables unset it listens
+//! anonymously, which works only on a broker without the operator ACL.
+//!
+//! SHIPPED DRY. `dry_run = true` in config.ini: every verb is checked and
+//! answered with what it WOULD run, and nothing runs and no packet is sent.
 
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use apkaudio_contracts::machine_command::{
+    self as mc, Command, STATUS_ACCEPTED, STATUS_DONE, STATUS_ERROR, STATUS_REFUSED,
+};
+use rumqttc::{Event, Packet, QoS};
+use serde_json::json;
+
+pub mod exec;
+pub mod plan;
 pub mod self_test;
+pub mod settings;
+pub mod wol;
+
+pub use settings::Settings;
+use plan::{Bmc, Plan};
 
 /// The compiled-in config.ini — a self test and the agent read the same text.
 pub const CONFIG_INI: &str = include_str!("../config.ini");
 
-/// Every tunable this agent reads, from `[machine]` in config.ini.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Settings {
-    pub restate: Duration,
+/// The ear's broker identity, from the environment (never config.ini).
+pub const EAR_USERNAME_VARIABLE: &str = "APK_MACHINE_MQTT_USERNAME";
+pub const EAR_PASSWORD_VARIABLE: &str = "APK_MACHINE_MQTT_PASSWORD";
+/// This machine's BMC credential, for power_method = redfish | ipmi.
+pub const BMC_USER_VARIABLE: &str = "APK_MACHINE_BMC_USER";
+pub const BMC_PASSWORD_VARIABLE: &str = "APK_MACHINE_BMC_PASSWORD";
+
+/// How many command ids are remembered, so a redelivery is not run twice.
+const SEEN: usize = 256;
+
+fn env_pair(user: &str, pass: &str) -> Option<(String, String)> {
+    let u = std::env::var(user).ok().filter(|u| !u.trim().is_empty())?;
+    let p = std::env::var(pass).ok().filter(|p| !p.is_empty())?;
+    Some((u, p))
 }
 
-impl Settings {
-    /// Parse `[machine]` out of an ini text. A missing or malformed key is
-    /// named, and the error says which, rather than a value guessed.
-    pub fn from_ini(text: &str) -> Result<Settings, String> {
-        let mut in_section = false;
-        let mut restate_s = None;
-        for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                in_section = line == format!("[{}]", self_test::MODULE);
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// The config this run uses: `APK_PLUGIN_CONFIG`'s file instead of the
+/// compiled-in one when it names one, as the runner does.
+pub fn config_text() -> String {
+    std::env::var("APK_PLUGIN_CONFIG").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_else(|| CONFIG_INI.to_string())
+}
+
+/// This host's name as DESKTOP_MONITOR reads it, unless config.ini names one.
+pub fn hostname(s: &Settings) -> String {
+    s.hostname.clone().unwrap_or_else(|| {
+        std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).unwrap_or_default()
+    })
+}
+
+/// This host's MACs, from sysfs: every interface but loopback and all-zero.
+/// Published in `detail` so the shell can wake this machine once it is off.
+pub fn macs() -> Vec<(String, String)> {
+    let mut out = vec![];
+    if let Ok(dir) = std::fs::read_dir("/sys/class/net") {
+        for entry in dir.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Ok(mac) = std::fs::read_to_string(entry.path().join("address")) else { continue };
+            let mac = mac.trim().to_lowercase();
+            if name == "lo" || mac == "00:00:00:00:00:00" || !mc::is_mac(&mac) {
                 continue;
             }
-            if !in_section || line.starts_with(';') || line.starts_with('#') {
-                continue;
-            }
-            if let Some((key, value)) = line.split_once('=')
-                && key.trim() == "restate_s"
-            {
-                let value = value.trim();
-                restate_s = Some(value.parse::<u64>().map_err(|_| format!("restate_s = {value} is not whole seconds"))?);
+            // A physical port has a `device` link; bridges, veths and tunnels do not.
+            if entry.path().join("device").exists() {
+                out.push((name, mac));
             }
         }
-        let restate_s = restate_s.ok_or("config.ini declares no restate_s")?;
-        if restate_s == 0 {
-            return Err("restate_s = 0 would restate in a busy loop".into());
-        }
-        Ok(Settings { restate: Duration::from_secs(restate_s) })
     }
+    out.sort();
+    out
+}
+
+/// The retained `detail`: who this agent is and what it will do.
+pub fn detail(s: &Settings, host: &str, macs: &[(String, String)]) -> String {
+    json!({
+        "hostname": host,
+        "agent": "apkaudio-machine",
+        "version": env!("CARGO_PKG_VERSION"),
+        "dry_run": s.dry_run,
+        "power_method": s.power.label(),
+        "wake_relay": s.wake_relay,
+        "macs": macs.iter().map(|(i, m)| json!({"interface": i, "mac": m})).collect::<Vec<_>>(),
+        "commands": s.commands.keys().collect::<Vec<_>>(),
+        "deploys": s.deploys.keys().collect::<Vec<_>>(),
+        "power": mc::POWER_ACTIONS,
+        "max_age_s": s.max_age.as_secs(),
+    })
+    .to_string()
+}
+
+/// Whether a command is too old (or from too far in the future) to obey.
+pub fn stale(issued_at_ms: u64, now_ms: u64, max_age: Duration) -> bool {
+    issued_at_ms.abs_diff(now_ms) > max_age.as_millis() as u64
 }
 
 /// The agent: blocking, run on its own thread by the runner.
 pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
-    let settings = match Settings::from_ini(CONFIG_INI) {
+    let settings = match Settings::from_ini(&config_text()) {
         Ok(s) => s,
         Err(why) => {
-            // The compiled-in file is wrong: a build defect, said once, loudly.
-            eprintln!("🛑 [MACHINE] {why}");
+            eprintln!("🛑 [machine] {why}");
             return;
         }
     };
-    let client_id = format!("apkaudio-machine-{}", std::process::id());
-    let mut options = rumqttc::MqttOptions::new(client_id, mqtt_host, mqtt_port);
+    let host = hostname(&settings);
+    if !apkaudio_contracts::topics::is_address(&host) {
+        eprintln!("🛑 [machine] hostname {host:?} is not a topic segment; set hostname in config.ini");
+        return;
+    }
+    let bmc: Bmc = env_pair(BMC_USER_VARIABLE, BMC_PASSWORD_VARIABLE);
+
+    // The house connection: everything this agent SAYS.
+    let pid = std::process::id();
+    let mut options = rumqttc::MqttOptions::new(format!("apkaudio-machine-{host}-{pid}"), mqtt_host, mqtt_port);
     options.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(username, password);
+    if let Some((u, p)) = apkaudio_contracts::broker_auth::credentials() {
+        options.set_credentials(u, p);
     }
     let (client, mut connection) = rumqttc::Client::new(options, 64);
     std::thread::spawn(move || {
@@ -78,22 +159,139 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
         );
     });
 
-    let detail = "template agent: nothing to do yet";
-    let state = apkaudio_contracts::agent_state::AgentReport::listening(self_test::MODULE, detail)
-        .and_then(|report| report.publications());
-    let state = match state {
-        Ok(entries) => entries,
-        Err(e) => {
-            eprintln!("⚠️  [MACHINE] agent state not publishable: {e:?}");
-            Vec::new()
+    // The ear: what this agent HEARS, as apkaudio-machine.
+    let ear_identity = env_pair(EAR_USERNAME_VARIABLE, EAR_PASSWORD_VARIABLE);
+    let mut options = rumqttc::MqttOptions::new(format!("apkaudio-machine-ear-{host}-{pid}"), mqtt_host, mqtt_port);
+    options.set_keep_alive(Duration::from_secs(30));
+    if let Some((u, p)) = &ear_identity {
+        options.set_credentials(u.clone(), p.clone());
+    }
+    let (ear, mut ear_connection) = rumqttc::Client::new(options, 64);
+    let mut filters = vec![mc::inbox(&host)];
+    if settings.wake_relay {
+        filters = vec![mc::all_inboxes()];
+    }
+    let (tx, rx) = mpsc::channel::<(String, Vec<u8>)>();
+    let ear_for_events = ear.clone();
+    let filters_for_events = filters.clone();
+    std::thread::spawn(move || {
+        apkaudio_contracts::broker_backoff::drain(
+            self_test::MODULE,
+            ear_connection.iter(),
+            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+            |event| match event {
+                // Subscribed again on every connect: a clean session forgets.
+                Event::Incoming(Packet::ConnAck(_)) => {
+                    for f in &filters_for_events {
+                        let _ = ear_for_events.try_subscribe(f.clone(), QoS::AtLeastOnce);
+                    }
+                }
+                Event::Incoming(Packet::Publish(p)) => {
+                    let _ = tx.send((p.topic.clone(), p.payload.to_vec()));
+                }
+                _ => {}
+            },
+        );
+    });
+
+    println!(
+        "🚀 [machine] {host} → {mqtt_host}:{mqtt_port} · ear {} · {} · power {} · relay {} · {} commands, {} deploys",
+        ear_identity.as_ref().map(|(u, _)| u.as_str()).unwrap_or("anonymous"),
+        if settings.dry_run { "DRY RUN" } else { "LIVE" },
+        settings.power.label(),
+        settings.wake_relay,
+        settings.commands.len(),
+        settings.deploys.len(),
+    );
+
+    let macs = macs();
+    let detail_topic = mc::detail_topic(&settings.probe, &host).map(|t| t.0);
+    let agent_state = apkaudio_contracts::agent_state::AgentReport::listening(
+        self_test::MODULE,
+        &format!("{host}: {} · power {}", if settings.dry_run { "dry run" } else { "live" }, settings.power.label()),
+    )
+    .and_then(|r| r.publications())
+    .unwrap_or_default();
+    let restate = |client: &rumqttc::Client| {
+        for (topic, payload, retain) in &agent_state {
+            let _ = client.publish(topic.clone(), QoS::AtMostOnce, *retain, payload.clone());
+        }
+        if let Ok(t) = &detail_topic {
+            let _ = client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs));
         }
     };
+    restate(&client);
+    let mut last_restate = std::time::Instant::now();
+    let mut seen: VecDeque<String> = VecDeque::new();
+
     loop {
-        for (topic, payload, retain) in &state {
-            let _ = client.publish(topic.clone(), rumqttc::QoS::AtMostOnce, *retain, payload.clone());
-        }
         apk_plugin_runner::tick();
-        std::thread::sleep(settings.restate);
+        if last_restate.elapsed() >= settings.restate {
+            restate(&client);
+            last_restate = std::time::Instant::now();
+        }
+        let Ok((topic, payload)) = rx.recv_timeout(Duration::from_secs(1)) else { continue };
+        let Some((probe, target)) = mc::address_of(&topic) else { continue };
+        let mine = target == host;
+        let state = match mc::state_topic(&probe, &target) {
+            Ok((t, _)) => t,
+            Err(_) => continue,
+        };
+        let say = |command: Option<&Command>, id: Option<&str>, status: &str, text: &str, dry: bool| {
+            let body = mc::answer(command, id, status, text, &host, dry, now_ms());
+            println!("📣 [machine] {target} {status}: {text}");
+            let _ = client.publish(state.clone(), QoS::AtLeastOnce, true, body);
+        };
+        let command = match mc::parse(&payload) {
+            Ok(c) => c,
+            Err(r) => {
+                // Only the addressee answers a body it cannot read; a relay
+                // would otherwise answer every bad command on the bench.
+                if mine {
+                    say(None, r.id.as_deref(), STATUS_REFUSED, &r.reason, settings.dry_run);
+                }
+                continue;
+            }
+        };
+        if seen.contains(&command.id) {
+            continue;
+        }
+        seen.push_back(command.id.clone());
+        if seen.len() > SEEN {
+            seen.pop_front();
+        }
+        let Some(plan) = plan::plan(&command, &settings, mine, &bmc) else { continue };
+        let dry = settings.dry_run || command.dry_run;
+        if stale(command.issued_at_ms, now_ms(), settings.max_age) {
+            say(Some(&command), None, STATUS_REFUSED, &format!("issued more than {} s ago — a replay is not a press", settings.max_age.as_secs()), dry);
+            continue;
+        }
+        println!("📝 [machine] {} for {target} — session {} by {}", command.describe(), command.session, command.operator);
+        match plan {
+            Plan::Refuse(why) => say(Some(&command), None, STATUS_REFUSED, &why, dry),
+            Plan::Already(why) => say(Some(&command), None, STATUS_DONE, &why, dry),
+            Plan::Wake { mac } if dry => say(Some(&command), None, STATUS_DONE, &format!("dry run: would send a magic packet to {mac} via {}", settings.wol_target), true),
+            Plan::Wake { mac } => match wol::send(&mac, &settings.wol_target) {
+                Ok(()) => say(Some(&command), None, STATUS_DONE, &format!("magic packet sent to {mac} by relay {host}; watch for it to come back alive"), false),
+                Err(e) => say(Some(&command), None, STATUS_ERROR, &e, false),
+            },
+            Plan::Exec { shown, .. } if dry => say(Some(&command), None, STATUS_DONE, &format!("dry run: would run `{shown}`"), true),
+            Plan::Exec { argv, stdin, env, shown, goes_down } => {
+                if goes_down {
+                    // The machine may not live to say `done`: say it first.
+                    say(Some(&command), None, STATUS_DONE, &format!("`{shown}` — going down now"), false);
+                    std::thread::sleep(Duration::from_secs(1));
+                } else {
+                    say(Some(&command), None, STATUS_ACCEPTED, &format!("running `{shown}`"), false);
+                }
+                match exec::run(&argv, stdin.as_deref(), &env, settings.command_timeout, apk_plugin_runner::tick) {
+                    Ok((0, out)) if !goes_down => say(Some(&command), None, STATUS_DONE, &format!("`{shown}` exit 0: {out}"), false),
+                    Ok((0, _)) => {}
+                    Ok((code, out)) => say(Some(&command), None, STATUS_ERROR, &format!("`{shown}` exit {code}: {out}"), false),
+                    Err(e) => say(Some(&command), None, STATUS_ERROR, &e, false),
+                }
+            }
+        }
     }
 }
 
@@ -102,14 +300,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_compiled_in_config_parses() {
-        assert_eq!(Settings::from_ini(CONFIG_INI).map(|s| s.restate), Ok(Duration::from_secs(30)));
+    fn a_replay_is_stale_and_a_press_is_not() {
+        let max = Duration::from_secs(120);
+        assert!(!stale(1_000_000, 1_000_000 + 119_000, max));
+        assert!(stale(1_000_000, 1_000_000 + 121_000, max));
+        assert!(stale(1_000_000 + 121_000, 1_000_000, max), "from the future is no better");
     }
 
     #[test]
-    fn a_missing_or_wrong_tunable_is_named_not_guessed() {
-        assert!(Settings::from_ini("[machine]\n").unwrap_err().contains("restate_s"));
-        assert!(Settings::from_ini("[machine]\nrestate_s = soon\n").unwrap_err().contains("restate_s"));
-        assert!(Settings::from_ini("[machine]\nrestate_s = 0\n").is_err());
+    fn detail_says_what_it_will_do_and_nothing_secret() {
+        let s = Settings::from_ini(CONFIG_INI).unwrap();
+        let d: serde_json::Value = serde_json::from_str(&detail(&s, "bench1", &[("eth0".into(), "aa:bb:cc:00:11:22".into())])).unwrap();
+        assert_eq!(d["hostname"], "bench1");
+        assert_eq!(d["dry_run"], true);
+        assert_eq!(d["commands"], json!(["disk", "uptime"]));
+        assert_eq!(d["macs"][0]["mac"], "aa:bb:cc:00:11:22");
     }
 }
