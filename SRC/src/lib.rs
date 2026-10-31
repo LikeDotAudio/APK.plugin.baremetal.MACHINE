@@ -221,7 +221,7 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
             let _ = client.publish(topic.clone(), QoS::AtMostOnce, *retain, payload.clone());
         }
         if let Ok(t) = &detail_topic {
-            let _ = client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs, &clock::read(now_ms())));
+            let _ = client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs, &clock::read(now_ms(), &settings.disciplining_programs)));
         }
     };
     restate(&client);

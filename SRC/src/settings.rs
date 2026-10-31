@@ -45,12 +45,15 @@ pub struct Settings {
     pub commands: BTreeMap<String, Vec<String>>,
     /// `deploy` allow-list: name -> argv.
     pub deploys: BTreeMap<String, Vec<String>>,
+    /// /proc `comm` names that count as a clock discipliner
+    /// (`clock_disciplining_programs`, whitespace or comma separated).
+    pub disciplining_programs: Vec<String>,
 }
 
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 16] = [
     "restate_s", "probe", "hostname", "dry_run", "max_age_s", "command_timeout_s", "wake_relay",
     "wol_target", "power_method", "os_off", "os_cycle", "redfish_url", "redfish_system",
-    "redfish_insecure", "ipmi_host",
+    "redfish_insecure", "ipmi_host", "clock_disciplining_programs",
 ];
 
 /// `section -> [(key, value)]`, comments and blanks dropped, order kept.
@@ -157,6 +160,18 @@ impl Settings {
             }
             other => return Err(format!("power_method = {other} is not none | os | redfish | ipmi")),
         };
+        // Empty is legal and honest: no program is called a discipliner, so the
+        // clock block says `ntp_service: false` on the host rather than guess.
+        let disciplining_programs: Vec<String> = get("clock_disciplining_programs")?
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect();
+        if let Some(p) = disciplining_programs.iter().find(|p| p.len() > 15) {
+            return Err(format!(
+                "clock_disciplining_programs: {p} is longer than /proc comm's 15 bytes and could never match"
+            ));
+        }
         let wol_target = get("wol_target")?.to_string();
         wol_target
             .parse::<std::net::SocketAddr>()
@@ -173,6 +188,7 @@ impl Settings {
             power,
             commands: allow_list(all.get(&format!("{MODULE}.commands")), "commands")?,
             deploys: allow_list(all.get(&format!("{MODULE}.deploy")), "deploy")?,
+            disciplining_programs,
         })
     }
 }
@@ -214,6 +230,18 @@ mod tests {
         assert!(Settings::from_ini(&t).unwrap_err().contains("ipmi_host"));
         let t = CONFIG_INI.replace("power_method = none", "power_method = os");
         assert!(matches!(Settings::from_ini(&t).unwrap().power, PowerMethod::Os { .. }));
+    }
+
+    #[test]
+    fn the_disciplining_programs_come_from_config() {
+        let s = Settings::from_ini(CONFIG_INI).unwrap();
+        for p in ["chronyd", "ntpd", "systemd-timesyn", "ptp4l", "phc2sys", "openntpd"] {
+            assert!(s.disciplining_programs.iter().any(|q| q == p), "{p} missing");
+        }
+        let t = CONFIG_INI.replace("clock_disciplining_programs = ", "clock_disciplining_programs = timemaster, ");
+        assert_eq!(Settings::from_ini(&t).unwrap().disciplining_programs[0], "timemaster");
+        let t = CONFIG_INI.replace("clock_disciplining_programs = ", "clock_disciplining_programs = systemd-timesyncd ");
+        assert!(Settings::from_ini(&t).unwrap_err().contains("15 bytes"));
     }
 
     #[test]

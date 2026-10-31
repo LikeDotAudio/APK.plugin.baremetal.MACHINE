@@ -28,8 +28,11 @@ use serde_json::{Value, json};
 /// systemd's `ntp_synced()` threshold: maxerror under 16 s (in µs).
 pub const SYNCED_MAXERROR_US: i64 = 16_000_000;
 
-/// Programs that steer a clock. Seen in /proc on the host only.
-const DISCIPLINERS: [&str; 6] = ["chronyd", "ntpd", "systemd-timesyn", "ptp4l", "phc2sys", "openntpd"];
+// THE PROGRAMS THAT STEER A CLOCK ARE NOT LISTED HERE. They are config.ini's
+// `clock_disciplining_programs` (Settings::disciplining_programs), so a new
+// discipliner (timemaster, a vendor PTP daemon) is an edit, not a rebuild —
+// a known-names list in source is the kind no-hardcoded-discovery-lists
+// forbids (RP-14, LOOSE-sdk-plugin-machine).
 
 /// What the kernel says, read-only.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,7 +75,10 @@ pub fn on_host() -> bool {
 }
 
 /// The discipliner running on this host, if any — `None` when it cannot tell.
-pub fn ntp_service(on_host: bool) -> Option<Value> {
+/// `programs` are the /proc `comm` names that count as one (config.ini's
+/// `clock_disciplining_programs`; `comm` is cut at 15 bytes, hence
+/// `systemd-timesyn`).
+pub fn ntp_service(on_host: bool, programs: &[String]) -> Option<Value> {
     if !on_host {
         return None;
     }
@@ -81,7 +87,7 @@ pub fn ntp_service(on_host: bool) -> Option<Value> {
         for entry in dir.flatten() {
             if let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) {
                 let comm = comm.trim();
-                if DISCIPLINERS.contains(&comm) && !found.iter().any(|f| f == comm) {
+                if programs.iter().any(|p| p == comm) && !found.iter().any(|f| f == comm) {
                     found.push(comm.to_string());
                 }
             }
@@ -142,10 +148,10 @@ pub fn document(kernel: Option<Kernel>, ntp_service: Option<Value>, timezone: Op
     })
 }
 
-/// This machine's clock, now.
-pub fn read(at_ms: u64) -> Value {
+/// This machine's clock, now. `programs` as in [`ntp_service`].
+pub fn read(at_ms: u64, programs: &[String]) -> Value {
     let host = on_host();
-    document(kernel(), ntp_service(host), timezone(host), boot_id(), at_ms)
+    document(kernel(), ntp_service(host, programs), timezone(host), boot_id(), at_ms)
 }
 
 #[cfg(test)]
@@ -182,10 +188,15 @@ mod tests {
     }
 
     #[test]
+    fn off_the_host_no_discipliner_is_claimed() {
+        assert!(ntp_service(false, &["chronyd".to_string()]).is_none());
+    }
+
+    #[test]
     fn the_kernel_answers_here() {
         // Read-only adjtimex needs no capability: it answers on any Linux.
         #[cfg(target_os = "linux")]
         assert!(kernel().is_some());
-        assert!(read(1)["boot_id"].is_string() || cfg!(not(target_os = "linux")));
+        assert!(read(1, &[])["boot_id"].is_string() || cfg!(not(target_os = "linux")));
     }
 }
