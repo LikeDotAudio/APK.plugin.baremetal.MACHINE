@@ -15,7 +15,7 @@ apk-machine ear (apkaudio-machine) ◄──────────────
 | Part | File | What |
 |---|---|---|
 | Entry point | `SRC/src/bin/apk-machine.rs` | `apk_plugin_runner::main!` — session, will, `config`, `incoming/api`, self test, health file. |
-| Agent | `SRC/src/lib.rs` `run_machine_agent` | Two connections: house = the runner's `Session` (`apk-machine-house-…`), ear = `ear_session` (the runner's client id and keep-alive, the ear's own credentials or none, paced by `session::paced`); restates agent state and `detail`; answers each command. The assembly is tested end to end against a private Mosquitto with the bench ACL (`SRC/tests/operator_acl.rs`). |
+| Agent | `SRC/src/lib.rs` `run_machine_agent` | Two connections: house = the runner's `Session` (`apk-machine-house-…`), ear = `ear_session` = the runner's `Session` with `.credentials(ear identity)` (the ear's own credentials or none, never the house's; paced by `session::paced`); restates agent state and `detail`; answers each command. The assembly is tested end to end against a private Mosquitto with the bench ACL (`SRC/tests/operator_acl.rs`). |
 | Plan | `SRC/src/plan.rs` | Command + settings → Exec / Wake / Already / Refuse. Pure; every verb is a unit test. |
 | Exec | `SRC/src/exec.rs` | argv without a shell, a timeout, the tail of the output. |
 | Wake | `SRC/src/wol.rs` | the magic packet and its broadcast. |

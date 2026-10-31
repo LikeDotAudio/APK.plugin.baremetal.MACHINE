@@ -130,21 +130,17 @@ pub fn stale(issued_at_ms: u64, now_ms: u64, max_age: Duration) -> bool {
     issued_at_ms.abs_diff(now_ms) > max_age.as_millis() as u64
 }
 
-/// The ear's session: the runner's client id (`apk-machine-ear-<node>-<pid>-<nonce>`)
-/// and keep-alive, but the EAR's credentials — or none — never the house's.
-///
-/// Not a `Session`: `Session` always takes the house credentials
-/// (`APK_MQTT_USERNAME`), and an anonymous ear that silently became the house
-/// user would hear with the wrong identity. When the runner grows a
-/// credentials override this becomes one line (handoff, audit 2026-10-30).
+/// The ear's session: the runner's `Session` (client id
+/// `apk-machine-ear-<node>-<pid>-<nonce>`, keep-alive) with the EAR's
+/// credentials — or none (anonymous) — never the house's
+/// `broker_auth::credentials()`: an anonymous ear that silently became the
+/// house user would hear with the wrong identity.
 pub fn ear_session(mqtt_host: &str, mqtt_port: u16, identity: Option<&(String, String)>) -> (rumqttc::Client, rumqttc::Connection) {
-    use apk_plugin_runner::session;
-    let mut options = rumqttc::MqttOptions::new(session::client_id(self_test::MODULE, "ear"), mqtt_host, mqtt_port);
-    options.set_keep_alive(session::KEEP_ALIVE);
-    if let Some((u, p)) = identity {
-        options.set_credentials(u.clone(), p.clone());
-    }
-    rumqttc::Client::new(options, 64)
+    apk_plugin_runner::session::Session::new(self_test::MODULE, "ear")
+        .to(mqtt_host, mqtt_port)
+        .capacity(64)
+        .credentials(identity.cloned())
+        .connect()
 }
 
 /// The agent: blocking, run on its own thread by the runner.

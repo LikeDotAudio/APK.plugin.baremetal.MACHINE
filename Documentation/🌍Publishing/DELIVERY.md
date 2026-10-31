@@ -43,3 +43,7 @@ Part of the shared plugin image (`apk-plugins:local`, container `Plugin-MACHINE`
 - **Ear connection via the runner** (this repo's side) — the house connection is `Session::new("machine", "house").spawn_drained()`; the ear is `ear_session`, built from the runner's `session::client_id` / `KEEP_ALIVE` and paced by `session::paced`, with the ear's credentials. A `Session` credentials override, so the ear becomes one line and other ACL'd agents reuse it, is still open (see IMPROVEMENTS).
 - **Versioned on behaviour change** — crate 0.1.0 → 0.2.0 (client ids changed) and the changelog above. (DISCOVERY.Engine's `SRC/Cargo.lock` now records 0.2.0 — handoff filed.)
 - **Compose volumes** — `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml` replaces the hand-copied block (`docker compose config` byte-identical); the relative `extends` is Kept by design (house plugin pattern, PRINCIPLES.md).
+
+### Final round (2026-10-30)
+
+- **The ear is a runner `Session`** (was IMPROVEMENTS #2, waiting on apk-plugin-runner — delivered by W02 464b00d, `Session::credentials`) — `ear_session` is `Session::new("machine", "ear").credentials(ear).connect()`; both connections now come from the one constructor. `cargo test -p apkaudio-machine` 30 + 1 passed (the operator-ACL test still answers the operator, ignores anonymous, refuses an unknown name).
