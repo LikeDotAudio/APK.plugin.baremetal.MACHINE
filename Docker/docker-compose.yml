@@ -32,6 +32,10 @@ services:
     # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
+      # HOW THE DISCOVERY ENGINE RAISES IT (ROAD-3437 step 3A): its launch table
+      # is these two labels, equal to config.ini [machine] raise/serves (check.sh raise-labels).
+      audio.apk.raise: "compose"
+      audio.apk.serves: "machine"
       audio.apk.purpose: "This machine's power, named commands and deploys — as the shell confirmed them"
       audio.apk.purpose.what: "apk-machine on host networking: hears …/MonitorProbes/+/<host>/outgoing/command as apkaudio-machine, does what config.ini allows (shipped dry), answers retained on incoming/state, describes itself on incoming/detail."
       audio.apk.purpose.why: "Without it TRUNK-CASTER can see a machine and do nothing to it; with it, only a confirmed, logged operator command does anything (PLAN-3394.01)."
