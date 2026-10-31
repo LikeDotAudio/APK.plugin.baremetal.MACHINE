@@ -18,3 +18,13 @@ rules live in the root: [Doctrine](../../../../../../Documentation/%F0%9F%8F%9BP
 | **Secrets from the environment.** config.ini is published retained; BMC and broker credentials never go there, and never into argv. | test `redfish_keeps_the_password_out_of_argv`, `ipmi_passes_the_password_by_environment`. |
 | **Tunables live in `config.ini`**, and a key nothing reads is refused by name. | `Settings::from_ini` in [`settings.rs`](../../SRC/src/settings.rs); test `an_unread_key_is_named`. |
 | **Builds from its own repository.** No `../` path; the SDK by tag. | [`SRC/Cargo.toml`](../../SRC/Cargo.toml). |
+
+## Where the code bends a rule
+
+* **The compose file reaches into DISCOVERY.Engine by relative path (kept by design).** `extends:
+  ../../../DISCOVERY.Engine/Docker/plugin-base.yml` is the house plugin pattern; the volume block that
+  had to be copied to match the base is now one declaration, `include:`d from `plugin-volumes.yml`.
+* **The ear is not a runner `Session` yet.** `Session` always takes the house credentials, and an ear
+  that silently became the house user would hear with the wrong identity, so `ear_session` builds its
+  options from the runner's `client_id` and `KEEP_ALIVE` with the ear's own credentials (handoff to
+  the runner for a credentials override).

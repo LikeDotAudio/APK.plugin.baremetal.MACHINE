@@ -130,6 +130,23 @@ pub fn stale(issued_at_ms: u64, now_ms: u64, max_age: Duration) -> bool {
     issued_at_ms.abs_diff(now_ms) > max_age.as_millis() as u64
 }
 
+/// The ear's session: the runner's client id (`apk-machine-ear-<node>-<pid>-<nonce>`)
+/// and keep-alive, but the EAR's credentials — or none — never the house's.
+///
+/// Not a `Session`: `Session` always takes the house credentials
+/// (`APK_MQTT_USERNAME`), and an anonymous ear that silently became the house
+/// user would hear with the wrong identity. When the runner grows a
+/// credentials override this becomes one line (handoff, audit 2026-10-30).
+pub fn ear_session(mqtt_host: &str, mqtt_port: u16, identity: Option<&(String, String)>) -> (rumqttc::Client, rumqttc::Connection) {
+    use apk_plugin_runner::session;
+    let mut options = rumqttc::MqttOptions::new(session::client_id(self_test::MODULE, "ear"), mqtt_host, mqtt_port);
+    options.set_keep_alive(session::KEEP_ALIVE);
+    if let Some((u, p)) = identity {
+        options.set_credentials(u.clone(), p.clone());
+    }
+    rumqttc::Client::new(options, 64)
+}
+
 /// The agent: blocking, run on its own thread by the runner.
 pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
     let settings = match Settings::from_ini(&config_text()) {
@@ -146,31 +163,17 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
     }
     let bmc: Bmc = env_pair(BMC_USER_VARIABLE, BMC_PASSWORD_VARIABLE);
 
-    // The house connection: everything this agent SAYS.
-    let pid = std::process::id();
-    let mut options = rumqttc::MqttOptions::new(format!("apkaudio-machine-{host}-{pid}"), mqtt_host, mqtt_port);
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((u, p)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(u, p);
-    }
-    let (client, mut connection) = rumqttc::Client::new(options, 64);
-    std::thread::spawn(move || {
-        apkaudio_contracts::broker_backoff::drain(
-            self_test::MODULE,
-            connection.iter(),
-            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |_| {},
-        );
-    });
+    // The house connection: everything this agent SAYS — the runner's
+    // `Session` (client id `apk-machine-house-<node>-<pid>-<nonce>`, the house
+    // credentials, keep-alive, backoff-paced drain).
+    let client = apk_plugin_runner::session::Session::new(self_test::MODULE, "house")
+        .to(mqtt_host, mqtt_port)
+        .capacity(64)
+        .spawn_drained();
 
     // The ear: what this agent HEARS, as apkaudio-machine.
     let ear_identity = env_pair(EAR_USERNAME_VARIABLE, EAR_PASSWORD_VARIABLE);
-    let mut options = rumqttc::MqttOptions::new(format!("apkaudio-machine-ear-{host}-{pid}"), mqtt_host, mqtt_port);
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((u, p)) = &ear_identity {
-        options.set_credentials(u.clone(), p.clone());
-    }
-    let (ear, mut ear_connection) = rumqttc::Client::new(options, 64);
+    let (ear, mut ear_connection) = ear_session(mqtt_host, mqtt_port, ear_identity.as_ref());
     let mut filters = vec![mc::inbox(&host)];
     if settings.wake_relay {
         filters = vec![mc::all_inboxes()];
@@ -179,11 +182,8 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
     let ear_for_events = ear.clone();
     let filters_for_events = filters.clone();
     std::thread::spawn(move || {
-        apkaudio_contracts::broker_backoff::drain(
-            self_test::MODULE,
-            ear_connection.iter(),
-            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |event| match event {
+        for event in apk_plugin_runner::session::paced("machine:ear", &mut ear_connection) {
+            match event {
                 // Subscribed again on every connect: a clean session forgets.
                 Event::Incoming(Packet::ConnAck(_)) => {
                     for f in &filters_for_events {
@@ -194,8 +194,8 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
                     let _ = tx.send((p.topic.clone(), p.payload.to_vec()));
                 }
                 _ => {}
-            },
-        );
+            }
+        }
     });
 
     println!(
