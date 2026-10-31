@@ -36,6 +36,7 @@ use apkaudio_contracts::machine_command::{
 use rumqttc::{Event, Packet, QoS};
 use serde_json::json;
 
+pub mod clock;
 pub mod exec;
 pub mod plan;
 pub mod self_test;
@@ -103,8 +104,10 @@ pub fn macs() -> Vec<(String, String)> {
     out
 }
 
-/// The retained `detail`: who this agent is and what it will do.
-pub fn detail(s: &Settings, host: &str, macs: &[(String, String)]) -> String {
+/// The retained `detail`: who this agent is, what it will do, and how far
+/// this machine's clock can be trusted (`clock`, see clock.rs) — restated
+/// every `restate_s`, so a reader can tell a stale word by `clock.at_ms`.
+pub fn detail(s: &Settings, host: &str, macs: &[(String, String)], clock: &serde_json::Value) -> String {
     json!({
         "hostname": host,
         "agent": "apkaudio-machine",
@@ -117,6 +120,7 @@ pub fn detail(s: &Settings, host: &str, macs: &[(String, String)]) -> String {
         "deploys": s.deploys.keys().collect::<Vec<_>>(),
         "power": mc::POWER_ACTIONS,
         "max_age_s": s.max_age.as_secs(),
+        "clock": clock,
     })
     .to_string()
 }
@@ -217,7 +221,7 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
             let _ = client.publish(topic.clone(), QoS::AtMostOnce, *retain, payload.clone());
         }
         if let Ok(t) = &detail_topic {
-            let _ = client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs));
+            let _ = client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs, &clock::read(now_ms())));
         }
     };
     restate(&client);
@@ -310,10 +314,12 @@ mod tests {
     #[test]
     fn detail_says_what_it_will_do_and_nothing_secret() {
         let s = Settings::from_ini(CONFIG_INI).unwrap();
-        let d: serde_json::Value = serde_json::from_str(&detail(&s, "bench1", &[("eth0".into(), "aa:bb:cc:00:11:22".into())])).unwrap();
+        let d: serde_json::Value = serde_json::from_str(&detail(&s, "bench1", &[("eth0".into(), "aa:bb:cc:00:11:22".into())], &clock::document(None, None, None, Some("b".into()), 7))).unwrap();
         assert_eq!(d["hostname"], "bench1");
         assert_eq!(d["dry_run"], true);
         assert_eq!(d["commands"], json!(["disk", "uptime"]));
         assert_eq!(d["macs"][0]["mac"], "aa:bb:cc:00:11:22");
+        assert_eq!(d["clock"]["boot_id"], "b");
+        assert!(d["clock"]["synchronised"].is_null(), "unknown is null, never false");
     }
 }

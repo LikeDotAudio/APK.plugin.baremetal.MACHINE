@@ -18,6 +18,8 @@ apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", t
 # 0.24, the runner's: a second rumqttc in the image is a second TLS stack.
 rumqttc = "0.24"
 serde_json = "1"
+# adjtimex(), read-only: the kernel's own clock discipline (src/clock.rs).
+libc = "0.2"
 
 [[bin]]
 name = "apk-machine"

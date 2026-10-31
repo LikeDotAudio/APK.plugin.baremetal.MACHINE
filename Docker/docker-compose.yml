@@ -42,9 +42,13 @@ services:
     # PID or socket, so power_method = os, a `run` on the host and a `deploy`
     # need the binary on the host itself (README, "Running it for real").
     # Redfish, IPMI and Wake-on-LAN work from here: they are network calls.
-    # The node role that starts it. A service without a profile would start on
-    # every node (plugin-includes.sh refuses that).
-    profiles: [baremetal]
+    # EVERY NODE ROLE (LOOSE-web-osapi-server, owner's pick 2026-10-30): its
+    # `detail` carries this machine's clock discipline, which WEB.OsApi's
+    # /api/time reads instead of running timedatectl — so whatever role a node
+    # has, its clock is said. A service without a profile would also start on
+    # every node, but plugin-includes.sh refuses that, so the roles are named:
+    # every role a plugin in the pod declares. Add a new role here too.
+    profiles: [baremetal, discovery, l2, sound, aes67, control, vendors, switches, instruments, puck, netbox-sync, desktop]
 
 # Declared exactly as plugin-base.yml declares them: include: refuses one
 # resource declared two ways (plugin-includes.sh `drift`).

@@ -10,7 +10,7 @@ the shell confirmed, logged and sent them (PLAN-3394.01). TRUNK-CASTER's ⏻ ›
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile`, extending `plugin-host` in `DISCOVERY.Engine/Docker/plugin-base.yml` |
 | **Source** | `SRC/` — crate `apkaudio-machine`, a member of the `DISCOVERY.Engine/SRC` workspace (as `members/PLUGIN.MACHINE`); bin `apk-machine` |
 | **Container** | `Plugin-MACHINE`, command `apk-machine` |
-| **Profile** | `baremetal` |
+| **Profile** | every node role (`baremetal`, `discovery`, … `desktop`) — its `detail` carries this machine's clock discipline, which WEB.OsApi's `/api/time` reads |
 | **Network** | host |
 | **Capability** | none (`cap_drop: ALL` from the base) |
 | **Talks to** | the broker (two connections), and — when not dry — this machine's BMC, the LAN broadcast (Wake-on-LAN), and the programs its allow-lists name |
@@ -22,7 +22,7 @@ the shell confirmed, logged and sent them (PLAN-3394.01). TRUNK-CASTER's ⏻ ›
 ```text
 APK.audio/System/BareMetal/MonitorProbes/{any probe}/{this host}/outgoing/command   heard, as apkaudio-machine
 APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}/incoming/state              the answer, RETAINED
-APK.audio/System/BareMetal/MonitorProbes/{probe}/{this host}/incoming/detail        what it can do, RETAINED
+APK.audio/System/BareMetal/MonitorProbes/{probe}/{this host}/incoming/detail        what it can do + `clock`, RETAINED
 ```
 
 The address is the one PLUGIN.DESKTOP_MONITOR already reports this host under, so a machine has
@@ -83,7 +83,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now apk-machine
 journalctl -u apk-machine -f
 ```
 
-**One agent per host:** with the unit enabled, do not start `Plugin-MACHINE` (profile `baremetal`)
+**One agent per host:** with the unit enabled, do not start `Plugin-MACHINE` (it is in every node role)
 on the same host — two agents would hear and answer every command. Rehearse with `dry_run = true`
 first: every verb is answered with the argv it *would* run. The unit is checked with
 `systemd-analyze verify`; nothing in this repository installs or enables it.
