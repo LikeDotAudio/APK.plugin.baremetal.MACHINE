@@ -56,6 +56,11 @@ const KEYS: [&str; 16] = [
     "redfish_insecure", "ipmi_host", "clock_disciplining_programs",
 ];
 
+/// Keys in `[machine]` that apk-plugin-runner reads, not this crate: how the
+/// plugin is raised and which protocols it serves (contracts/
+/// DISCOVERY-LIFECYCLE.md, stage 2). Read by something, so not refused.
+const RUNNER_KEYS: [&str; 2] = ["raise", "serves"];
+
 /// `section -> [(key, value)]`, comments and blanks dropped, order kept.
 fn sections(text: &str) -> BTreeMap<String, Vec<(String, String)>> {
     let mut out: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
@@ -103,6 +108,9 @@ impl Settings {
         let main = all.get(MODULE).ok_or(format!("config.ini has no [{MODULE}]"))?;
         let mut map: BTreeMap<&str, &str> = BTreeMap::new();
         for (k, v) in main {
+            if RUNNER_KEYS.contains(&k.as_str()) {
+                continue;
+            }
             if !KEYS.contains(&k.as_str()) {
                 return Err(format!("[{MODULE}] {k} is read by nothing"));
             }
