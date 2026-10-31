@@ -15,6 +15,8 @@ name: apk-audio
 # IN THE POD: the discovery engine's compose file must `include:` this one, and
 # DockTor's K8/plugin-includes.sh fails when it does not (PLAN-3395.01).
 x-apk-plugin: true
+# On every node, whatever its role (see the service's comment): no `profiles:`.
+x-apk-every-role: true
 
 # The shared volumes (apk-audio-logs, mac-lookup-cache) are declared ONCE in
 # DISCOVERY.Engine/Docker/plugin-volumes.yml (audit 2026-10-30, W02).
@@ -50,10 +52,8 @@ services:
     # EVERY NODE ROLE (LOOSE-web-osapi-server, owner's pick 2026-10-30): its
     # `detail` carries this machine's clock discipline, which WEB.OsApi's
     # /api/time reads instead of running timedatectl — so whatever role a node
-    # has, its clock is said. A service without a profile would also start on
-    # every node, but plugin-includes.sh refuses that, so the roles are named:
-    # every role a plugin in the pod declares. Add a new role here too.
-    profiles: [baremetal, discovery, l2, sound, aes67, control, vendors, switches, instruments, puck, netbox-sync, desktop]
-
-# Declared exactly as plugin-base.yml declares them: include: refuses one
-# resource declared two ways (plugin-includes.sh `drift`).
+    # has, its clock is said. So NO `profiles:` — compose starts an unprofiled
+    # service whatever profiles are selected — and the file says so with the
+    # top-level `x-apk-every-role: true` above, which DockTor's
+    # plugin-includes.sh accepts in place of a hand-copied role list (audit
+    # 2026-10-30; the list used to drift from the pod's roles).

@@ -21,7 +21,7 @@ The machine agent. It carries out confirmed operator commands for power (os / Re
 ## Scorecard
 | Category | Score (0–3) | Finding |
 |---|---|---|
-| Coupling & Cohesion | 2 | The crate builds from its own repo (SDK by tag); compose `extends:` and the volume include are the recorded house pattern; the `profiles:` list is still copied by hand (handoff to DockTor) |
+| Coupling & Cohesion | 3 | The crate builds from its own repo (SDK by tag); compose `extends:` and the volume include are the recorded house pattern; every node role by the `x-apk-every-role` marker, no copied role list |
 | Boundary Integrity | 3 | Vendor protocols sit behind `plan.rs` (argv only, no shell; secrets on stdin/env, never argv), `exec.rs`, `wol.rs` and `clock.rs`. Payloads are the SDK's `machine_command` envelope, not internal structs |
 | Duplication Control | 3 | Topics, verbs, status words, name validation, backoff, and both broker sessions (house, and the ear with its own credentials) come from the SDK/runner |
 | Testing & Contracts | 3 | 30 unit tests, contract twins and vectors in the SDK, a self test, CI pinned to `@sdk-v0.5`, and an end-to-end operator-ACL test against a private Mosquitto |
@@ -33,6 +33,5 @@ Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absen
 2. **Good: a safe-by-construction executor.** `src/plan.rs` builds argv for `curl` and `ipmitool`, with the BMC password passed on stdin or `IPMI_PASSWORD`. `[machine.commands]`/`[machine.deploy]` are allow-lists run without a shell (`config.ini`). Replay protection uses `max_age_s` and once-only ids.
 3. **Good: secrets stay off the published config.** `config.ini` says it is published retained, and the compose file takes `APK_MACHINE_*` from the environment, never the INI (`Docker/docker-compose.yml`, `environment:`). With no credentials set, the ear goes dark rather than open.
 4. **Good: identity.** There is no machine list. The agent answers for its own hostname, and the wake relay targets the MAC the shell sends (`config.ini` header). This follows identity = MAC, never IP.
-5. **The profile list is copied by hand.** `profiles: [baremetal, discovery, l2, sound, aes67, …, desktop]` must be edited whenever a role is added (the compose comment says so) — hidden temporal coupling with the pod's role list; the fix is DockTor's `plugin-includes.sh` (handoff filed).
 
-Findings 5–7 of the 2026-10-30 audit (compose cross-repo reference, CI `@main`, hand-rolled clients) are delivered or recorded as kept by design — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).
+Findings 5–8 of the 2026-10-30 audit (compose cross-repo reference, CI `@main`, hand-rolled clients, copied profile list) are delivered or recorded as kept by design — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).

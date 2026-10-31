@@ -6,7 +6,7 @@
 |---|---|
 | **Image** | `apk-plugins:local`, built once for every plugin by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile` (target `plugins`) |
 | **Binary** | `/usr/local/bin/apk-machine` |
-| **Started by** | the engine's `Docker/docker-compose.yml` `include:` list, every node role (`baremetal` … `desktop`; `clock` in `detail` must be said on every node) |
+| **Started by** | the engine's `Docker/docker-compose.yml` `include:` list, every node role (`x-apk-every-role: true`, no `profiles:`; `clock` in `detail` must be said on every node) |
 | **Repository** | `LikeDotAudio/APK.plugin.baremetal.MACHINE` (private), a submodule at `PODS/POD.THICK/PLUGINS/PLUGIN.MACHINE` |
 | **CI** | every push: `LikeDotAudio/APK.plugin.SDK` `plugin-ci.yml@sdk-v0.5` (the same tag as the code). `SRC/Cargo.toml` pins SDK tag `sdk-v0.5` (`sdk-v0.2` was the first to carry `apkaudio_contracts::machine_command`); the monorepo build patches the contracts to the local tree. |
 | **On a host** | `SRC/host/apk-machine.service` — the binary copied out of `apk-plugins:local` to `/usr/local/bin`, its settings in `/etc/apk-machine/`; installed by hand, never by a script here (README, "Running it for real") |
@@ -47,3 +47,4 @@ Part of the shared plugin image (`apk-plugins:local`, container `Plugin-MACHINE`
 ### Final round (2026-10-30)
 
 - **The ear is a runner `Session`** (was IMPROVEMENTS #2, waiting on apk-plugin-runner — delivered by W02 464b00d, `Session::credentials`) — `ear_session` is `Session::new("machine", "ear").credentials(ear).connect()`; both connections now come from the one constructor. `cargo test -p apkaudio-machine` 30 + 1 passed (the operator-ACL test still answers the operator, ignores anonymous, refuses an unknown name).
+- **No hand-copied role list** (was IMPROVEMENTS #1, waiting on MANAGER.Docktor — delivered by W06 a7762fe) — `Docker/docker-compose.yml` is marked `x-apk-every-role: true` and the service carries no `profiles:`; `plugin-includes.sh` passes (30 included, 38 members), `docker compose config` resolves the service with and without `COMPOSE_PROFILES`, and the engine aggregator still parses.
