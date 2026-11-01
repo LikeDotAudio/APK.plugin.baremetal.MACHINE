@@ -149,12 +149,14 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(s) => s,
         Err(why) => {
             eprintln!("🛑 [machine] {why}");
+            apk_plugin_runner::loopback::fatal(why);
             return;
         }
     };
     let host = hostname(&settings);
     if !apkaudio_contracts::topics::is_address(&host) {
         eprintln!("🛑 [machine] hostname {host:?} is not a topic segment; set hostname in config.ini");
+        apk_plugin_runner::loopback::fatal(format!("hostname {host:?} is not a topic segment"));
         return;
     }
     let bmc: Bmc = env_pair(BMC_USER_VARIABLE, BMC_PASSWORD_VARIABLE);
@@ -187,6 +189,9 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
                     }
                 }
                 Event::Incoming(Packet::Publish(p)) => {
+                    // TRAFFIC, counted for the loopback telemetry (ROAD-3472):
+                    // a command on the inbox is what this agent listens for.
+                    apk_plugin_runner::loopback::packet_received();
                     let _ = tx.send((p.topic.clone(), p.payload.to_vec()));
                 }
                 _ => {}
@@ -214,10 +219,12 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
     .unwrap_or_default();
     let restate = |client: &rumqttc::Client| {
         for (topic, payload, retain) in &agent_state {
-            let _ = client.publish(topic.clone(), QoS::AtMostOnce, *retain, payload.clone());
+            apk_plugin_runner::loopback::published(client.publish(topic.clone(), QoS::AtMostOnce, *retain, payload.clone()).is_ok());
         }
         if let Ok(t) = &detail_topic {
-            let _ = client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs, &clock::read(now_ms(), &settings.disciplining_programs)));
+            apk_plugin_runner::loopback::published(
+                client.publish(t.clone(), QoS::AtLeastOnce, true, detail(&settings, &host, &macs, &clock::read(now_ms(), &settings.disciplining_programs))).is_ok(),
+            );
         }
     };
     restate(&client);
@@ -240,7 +247,7 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
         let say = |command: Option<&Command>, id: Option<&str>, status: &str, text: &str, dry: bool| {
             let body = mc::answer(command, id, status, text, &host, dry, now_ms());
             println!("📣 [machine] {target} {status}: {text}");
-            let _ = client.publish(state.clone(), QoS::AtLeastOnce, true, body);
+            apk_plugin_runner::loopback::published(client.publish(state.clone(), QoS::AtLeastOnce, true, body).is_ok());
         };
         let command = match mc::parse(&payload) {
             Ok(c) => c,
@@ -298,6 +305,18 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists every key of config.ini's [machine] as read (ROAD-3472).
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "machine");
+        assert_eq!(manifest.telemetry_port, 8200);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["machine"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(manifest.unread_config_keys(keys), Some(0), "a [machine] key nothing reads");
+    }
 
     #[test]
     fn a_replay_is_stale_and_a_press_is_not() {

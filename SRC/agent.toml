@@ -1,0 +1,35 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into apk-machine by `manifest = "agent.toml"` in
+# src/bin/apk-machine.rs (apkaudio_contracts::embedded_manifest!, ROAD-3472). Not
+# read at run time: the image carries the binary, not this file.
+
+[agent]
+name = "machine"
+kind = "service"
+title = "Machine agent: power, named commands and deploys"
+status = "live"
+summary = "Answers confirmed power, run and deploy commands for the host it runs on (and Wake-on-LAN for others as a relay), from allow-lists in config.ini. Ships dry_run = true."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8200 (host networking, so this
+# is the node's loopback and NODE.BareMetal's supervisor reads it). A packet is
+# one command message the ear receives on its inbox subscription (src/lib.rs,
+# run_machine_agent's ear thread, Packet::Publish) — what this agent watches is
+# the command inbox, not the LAN. `running` until the first command arrives,
+# `serving` after, so a bench nobody has pressed a button on reads `running`.
+# APK_TELEMETRY_PORT moves it; 0 turns it off.
+port = 8200
+
+[config]
+# Every key of config.ini's [machine] that code reads: `raise` by
+# apk-plugin-runner (module_raise), the other sixteen by Settings::from_ini
+# (src/settings.rs KEYS), which refuses any key it does not know. The
+# [machine.commands] / [machine.deploy] allow-lists are their own sections.
+reads = [
+    "raise",
+    "restate_s", "probe", "hostname", "dry_run", "max_age_s", "command_timeout_s", "wake_relay",
+    "wol_target", "power_method", "os_off", "os_cycle", "redfish_url", "redfish_system",
+    "redfish_insecure", "ipmi_host", "clock_disciplining_programs",
+]
