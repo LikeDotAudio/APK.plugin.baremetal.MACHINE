@@ -148,14 +148,14 @@ pub fn run_machine_agent(mqtt_host: &str, mqtt_port: u16) {
     let settings = match Settings::from_ini(&config_text()) {
         Ok(s) => s,
         Err(why) => {
-            eprintln!("🛑 [machine] {why}");
+            apk_plugin_runner::elog!(error, "🛑 [machine] {why}");
             apk_plugin_runner::loopback::fatal(why);
             return;
         }
     };
     let host = hostname(&settings);
     if !apkaudio_contracts::topics::is_address(&host) {
-        eprintln!("🛑 [machine] hostname {host:?} is not a topic segment; set hostname in config.ini");
+        apk_plugin_runner::elog!(error, "🛑 [machine] hostname {host:?} is not a topic segment; set hostname in config.ini");
         apk_plugin_runner::loopback::fatal(format!("hostname {host:?} is not a topic segment"));
         return;
     }
