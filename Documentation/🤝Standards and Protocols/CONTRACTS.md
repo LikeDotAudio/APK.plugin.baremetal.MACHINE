@@ -77,4 +77,38 @@ The binary is built on `apk-plugin-runner` (the `APK.plugin.SDK` repository). Th
 | Health check | `apk-plugin-health` reads the file the tick writes | `DISCOVERY.Engine/Docker/plugin-base.yml` |
 | Loopback telemetry | `GET /status` and `GET /telemetry` on `127.0.0.1:8200`; `APK_TELEMETRY_PORT` moves it, `0` turns it off | `SRC` `agent.toml` `[telemetry]`, `DISCOVERY.Engine/SRC/RUNNER/src/loopback.rs:53` |
 
+## Additions from the line-by-line audit
+
+Paths follow the convention at the top of this page.
+
+### Answers and detail
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Answer | `incoming/state`, QoS 1, retained; `accepted`, then `done` or `error` | `src/lib.rs` |
+| Detail fields | `hostname`, `agent` = `apkaudio-machine`, `version`, `dry_run`, `power_method`, `wake_relay`, `macs[{interface, mac}]`, `commands[]`, `deploys[]`, `power`, `max_age_s`, `clock` | `src/lib.rs:110-125` |
+| `clock` | `synchronised`, `ntp_service`, `disciplined_by`, `timezone`, `boot_id`, `kernel{state, status, maxerror_us, esterror_us, offset_us}`, `at_ms` | `src/clock.rs:126-147` |
+| Replay and age | the last 256 ids are refused again; a command older than `max_age` is refused | `src/lib.rs:60`, `:129`, `:263`, `:272` |
+| Command output | the last 400 characters | `src/exec.rs:11` |
+| Ear session | client role `ear`, QoS 1: the inbox of this host, or all inboxes when `wake_relay` | `src/lib.rs` |
+
+### Configuration, host and wire
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Parser | `;` and `#` comments, strict booleans, seconds not 0, `wol_target` = `addr:port`, process names at most 15 bytes, `power_method` = `none`, `os`, `redfish` or `ipmi` | `src/settings.rs:106-199` |
+| Environment file | `MQTT_HOST`, `MQTT_PORT`, `APK_NODE` | `host/apk-machine.env.example:6-24` |
+| Service | `APK_PLUGIN_HEALTH_FILE=/run/apk-machine/alive`, `SuccessExitStatus=143` | `host/apk-machine.service:39-44` |
+| Compose | no profile, `x-apk-every-role`, environment passed through | `Docker/docker-compose.yml:48-51` |
+| Wake-on-LAN | 6 bytes `0xFF`, then the MAC 16 times | `src/wol.rs:8` |
+| Redfish call | `curl` arguments | `src/plan.rs:73-82` |
+
+## Audit coverage
+
+**Read line by line** (15 files): `.gitignore`, `Docker/docker-compose.yml`, `SRC/Cargo.toml`, `SRC/agent.toml`, `SRC/config.ini`, `SRC/host/apk-machine.env.example`, `SRC/host/apk-machine.service`, `SRC/src/bin/apk-machine.rs`, `SRC/src/clock.rs`, `SRC/src/exec.rs`, `SRC/src/lib.rs`, `SRC/src/plan.rs`, `SRC/src/self_test.rs`, `SRC/src/settings.rs`, `SRC/src/wol.rs`.
+
+Limit of that reading: blank lines, comment-only `//` lines, lines that hold only a closing bracket, and inline `#[cfg(test)]` modules were left out. A line was cut at 300 characters.
+
+**Not read:** `.github/workflows/ci.yml`, `SRC/tests/operator_acl.rs`.
+
 *Part of APK.audio. MIT Licence.*
