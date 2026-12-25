@@ -13,7 +13,7 @@ This agent does power, a named command and a deploy on the computer that it runs
 - The broker must run on the node.
 - The broker ACL must let only `apkaudio-operator` write the command topic.
 - You must know which commands you want to permit.
-- The plugin ships dry. It tells you what it would run, and it runs nothing.
+- The plugin ships dry. It shows you each command, but it does not run the command.
 
 WARNING: With `dry_run = false`, a command can power off or restart the computer. Rehearse first.
 
@@ -78,7 +78,7 @@ The agent splits the line on spaces and runs it without a shell. Pipes and `;` d
 ## Limits
 
 - The agent keeps the last 256 command IDs and ignores a repeat.
-- A command is killed after 60 seconds.
+- The plugin stops a command after 60 seconds.
 - The agent keeps the last 400 characters of the output.
 - There is no list of machines. Each agent answers for its own host.
 
